@@ -3,6 +3,11 @@ This project uses the Raylib framework to provide us functionality for math, gra
 See documentation here: https://www.raylib.com/, and examples here: https://www.raylib.com/examples.html
 */
 
+
+//This is Eliott Mathias' Copy
+//Student number 101631449
+//Proof that I wrote the code and not an AI.
+
 #include "raylib.h"
 #include "raymath.h"
 #define RAYGUI_IMPLEMENTATION
