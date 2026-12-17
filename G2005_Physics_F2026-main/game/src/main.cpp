@@ -38,11 +38,30 @@ bool IsOverlapping(PhysicsBody a, PhysicsBody b)
 	return dist < sumRadius;
 }
 
+struct Bound2D
+{
+	Bound2D() : min{ 0, 0 }, max{ 0, 0 } {}
+
+	Bound2D(float top, float bottom, float left, float right)
+	{
+		min = { left, bottom };
+		max = { right, top };
+	}
+    Vector2 min;
+    Vector2 max;
+
+	bool Contains(Vector2 point)
+	{
+		return point.x >= min.x && point.x <= max.x && point.y >= min.y && point.y <= max.y;
+	}
+};
+
 //Class that containts global properties of the physics simulation
 class PhysicsSimulation
 {
 public:
 	std::vector<PhysicsBody> bodies;
+    Bound2D bounds;
     Vector2 gravity = Vector2{ 0, 200 };
     const float FIXED_DELTA_TIME = 1.0f / TARGET_FPS;
 	void checkCollisions()
@@ -94,12 +113,23 @@ public:
 		bodies.push_back(body);
 	}
 
-//private:
-	//std::vector<PhysicsBody> bodies;
+
+	void ClearOutOfBoundsBodies()
+	{
+		for (int i = 0; i < bodies.size(); i++)
+		{
+			if (!bounds.Contains(bodies[i].position))
+			{
+				bodies.erase(bodies.begin() + i);
+				i--;
+			}
+		}
+	}
 };
 
 //PhysicsBody bird;
 PhysicsSimulation sim;
+float margin = 50;
 
 Vector2 launchposition; //where the bird is launched from
 float launchPositionAdjusmentSpeed = 100.0f;
@@ -113,6 +143,7 @@ int main()
     InitWindow(screenWidth, screenHeight, "Physics-1");
     SetTargetFPS(TARGET_FPS);
 
+    sim.bounds = Bound2D(screenHeight + margin, (float)0 - margin, 0 - margin, screenWidth - margin);
 
     PhysicsBody target;
     target.radius = 50;
@@ -160,13 +191,8 @@ int main()
             }
 
 			sim.Update();
-
-			//Draw the bird
-			//DrawCircleV(bird.position, 10, RED);
             sim.Draw();
-           
-           //GuiSliderBar(Rectangle{ 60, 5, 1000, 10 }, "Time", TextFormat("%.2f", time), &time, 0, 240);
-
+			sim.ClearOutOfBoundsBodies();
 
         EndDrawing();
     }
