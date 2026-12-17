@@ -3,10 +3,10 @@
     "revision": 0,
     "rules": [
         {
-            "primary-output": "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.obj",
+            "primary-output": "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005 lab\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.cpp.obj.dt.obj",
             "outputs": [
-                "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.cpp.obj.dt.module.json",
-                "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.cpp.obj.dt.d.json"
+                "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005 lab\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.cpp.obj.dt.module.json",
+                "C:\\Users\\Eliott\\Desktop\\Game dev stuff\\School\\Game2005 lab\\G2005_Physics_F2026-main\\game\\obj\\x64\\Debug\\main.cpp.obj.dt.d.json"
             ],
             "requires": []
         }
