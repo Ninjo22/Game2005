@@ -85,7 +85,8 @@ public:
 	}
 };
 
-bool IsOverlappingCircleCircle(Circle* a, Circle* b)
+
+bool ResolveCollisionCircleCircle(Circle* a, Circle* b)
 {
 	Vector2 disp = b->position - a->position;
 	float dist = Vector2Length(disp);
@@ -93,7 +94,40 @@ bool IsOverlappingCircleCircle(Circle* a, Circle* b)
 	float radA = a->radius;
 	float radB = b->radius;
 	float sumRadius = radA + radB;
+	float overlap = sumRadius - dist;
+	if (overlap > 0)
+	{
+		Vector2 mtv = disp/ dist * overlap;
+		b->position += mtv * 0.5f;
+		a->position -= mtv * 0.5f;
+	}
+	return overlap > 0;
+
+}
+
+bool IsOverlappingCircleCircle(Circle* a, Circle* b)
+{
+	Vector2 disp = b->position - a->position;
+	float dist = Vector2LengthSqr(disp);
+
+	float radA = a->radius;
+	float radB = b->radius;
+	float sumRadius = radA + radB;
 	return dist < sumRadius;
+}
+
+bool ResolveCollisionCircleHalfPlane(Circle* circle, halfPlane* halfplane)
+{
+	Vector2 displacement = circle->position - halfplane->position;
+	float distance = Vector2DotProduct(displacement, halfplane->GetNormal());
+	float overlap = circle->radius - distance;
+
+	if (overlap > 0)
+	{
+		Vector2 mtv = halfplane->GetNormal() * overlap;
+		circle->position += mtv;
+	}
+	return overlap > 0;
 }
 
 bool IsOverlappingCircleHalfPlane(Circle* circle, halfPlane* halfplane)
@@ -147,15 +181,15 @@ public:
 
 				if (bodyA->GetShape() == CIRCLE && bodyB->GetShape() == CIRCLE)
 				{
-					isOverlapping = IsOverlappingCircleCircle((Circle*)bodyA, (Circle*)bodyB);
+					isOverlapping = ResolveCollisionCircleCircle((Circle*)bodyA, (Circle*)bodyB);
 				}
 				else if (bodyA->GetShape() == CIRCLE && bodyB->GetShape() == HALFPLANE)
 				{
-					isOverlapping = IsOverlappingCircleHalfPlane((Circle*)bodyA, (halfPlane*)bodyB);
+					isOverlapping = ResolveCollisionCircleHalfPlane((Circle*)bodyA, (halfPlane*)bodyB);
 				}
 				else if (bodyA->GetShape() == HALFPLANE && bodyB->GetShape() == CIRCLE)
 				{
-					isOverlapping = IsOverlappingCircleHalfPlane((Circle*)bodyB, (halfPlane*)bodyA);
+					isOverlapping = ResolveCollisionCircleHalfPlane((Circle*)bodyB, (halfPlane*)bodyA);
 				}
 
 				if (isOverlapping)
