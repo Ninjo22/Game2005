@@ -19,6 +19,12 @@ int screenHeight = 800;
 
 const unsigned int TARGET_FPS = 50;
 
+enum ColliderShape
+{
+	CIRCLE,
+	HALFPLANE
+};
+
 class PhysicsBody{
 public:
     Vector2 position = Vector2{ 0,0 };
@@ -28,15 +34,76 @@ public:
 	float gravityScale = 1.0f;
     Color color = YELLOW;
 	float radius = 10.0f;
+
+	virtual ColliderShape GetShape() = 0;
+	virtual void Draw() = 0;
+
+
 };
 
-bool IsOverlapping(PhysicsBody a, PhysicsBody b)
+class Circle : public PhysicsBody
 {
-	Vector2 disp = b.position - a.position;
+public:
+    float radius;
+
+	ColliderShape GetShape() override
+	{
+		return CIRCLE;
+	}
+
+	void Draw() override
+	{
+		DrawCircleV(position, radius, color);
+	}
+};
+
+class halfPlane : public PhysicsBody
+{
+public:
+    Vector2 normal = { 0, -1 };
+
+	Vector2 GetNormal()
+	{
+		return normal;
+	}
+	void setOrientation(float angleDeg)
+	{
+		Vector2 baseNormal = { 0, -1 };
+		normal = Vector2Rotate(baseNormal, angleDeg * DEG2RAD);
+	}
+
+	ColliderShape GetShape() override
+	{
+		return HALFPLANE;
+	}
+
+	void Draw() override
+	{
+		Vector2 perpendicular = Vector2Rotate(normal, 90.0f * DEG2RAD);
+		DrawLineEx(position - perpendicular * 10000, position + perpendicular * 10000, 1, color);
+		DrawLineEx(position, position + normal * 50, 1, color);
+	}
+};
+
+bool IsOverlappingCircleCircle(Circle* a, Circle* b)
+{
+	Vector2 disp = b->position - a->position;
 	float dist = Vector2Length(disp);
-	float sumRadius = a.radius + b.radius;
+
+	float radA = a->radius;
+	float radB = b->radius;
+	float sumRadius = radA + radB;
 	return dist < sumRadius;
 }
+
+bool IsOverlappingCircleHalfPlane(Circle* circle, halfPlane* halfplane)
+{
+	Vector2 displacement = circle->position - halfplane->position;
+	float dot = Vector2DotProduct(displacement, halfplane->GetNormal());
+	return (dot <= circle->radius);
+}
+
+
 
 struct Bound2D
 {
@@ -60,7 +127,6 @@ struct Bound2D
 class PhysicsSimulation
 {
 public:
-	std::vector<PhysicsBody> bodies;
     Bound2D bounds;
     Vector2 gravity = Vector2{ 0, 200 };
     const float FIXED_DELTA_TIME = 1.0f / TARGET_FPS;
@@ -68,32 +134,52 @@ public:
 	{
         for (int i = 0; i < bodies.size(); i++)
         {
-            bodies[i].color = GREEN;
+            bodies[i]->color = GREEN;
         }
 		for (int i = 0; i < bodies.size(); i++)
 		{
 			for (int j = i + 1; j < bodies.size(); j++)
 			{
-				if (IsOverlapping(bodies[i], bodies[j]))
+				PhysicsBody* bodyA = bodies[i];
+				PhysicsBody* bodyB = bodies[j];
+
+				bool isOverlapping = false;
+
+				if (bodyA->GetShape() == CIRCLE && bodyB->GetShape() == CIRCLE)
 				{
-                    bodies[i].color = RED;
-                    bodies[j].color = RED;
-                }
+					isOverlapping = IsOverlappingCircleCircle((Circle*)bodyA, (Circle*)bodyB);
+				}
+				else if (bodyA->GetShape() == CIRCLE && bodyB->GetShape() == HALFPLANE)
+				{
+					isOverlapping = IsOverlappingCircleHalfPlane((Circle*)bodyA, (halfPlane*)bodyB);
+				}
+				else if (bodyA->GetShape() == HALFPLANE && bodyB->GetShape() == CIRCLE)
+				{
+					isOverlapping = IsOverlappingCircleHalfPlane((Circle*)bodyB, (halfPlane*)bodyA);
+				}
+
+				if (isOverlapping)
+				{
+					bodies[i]->color = RED;
+					bodies[j]->color = RED;
+				}
             }
 		}
+
 	}
-    void Update() 
+    
+	void Update() 
     {
         //Update Positions
         for (int i = 0; i < bodies.size(); i++)
         {
             //velocity
-            bodies[i].position += bodies[i].velocity * FIXED_DELTA_TIME;
+            bodies[i]->position += bodies[i]->velocity * FIXED_DELTA_TIME;
             //acceleration
-            bodies[i].velocity += gravity * bodies[i].gravityScale * FIXED_DELTA_TIME;
+            bodies[i]->velocity += gravity * bodies[i]->gravityScale * FIXED_DELTA_TIME;
 
 			//Apply drag to counteract velocity 
-			bodies[i].velocity *= 1.0f - (bodies[i].drag * FIXED_DELTA_TIME);
+			bodies[i]->velocity *= 1.0f - (bodies[i]->drag * FIXED_DELTA_TIME);
 
         }
 
@@ -104,11 +190,11 @@ public:
     {
 		for (int i = 0; i < bodies.size(); i++)
 		{
-			DrawCircleV(bodies[i].position, bodies[i].radius, bodies[i].color);
+			bodies[i]->Draw();
 		}
     }
 
-	void AddBody(PhysicsBody body)
+	void AddBody(PhysicsBody* body)
 	{
 		bodies.push_back(body);
 	}
@@ -116,15 +202,21 @@ public:
 
 	void ClearOutOfBoundsBodies()
 	{
-		for (int i = 0; i < bodies.size(); i++)
+		for (auto it = bodies.begin(); it != bodies.end(); )
 		{
-			if (!bounds.Contains(bodies[i].position))
+			if (!bounds.Contains((*it)->position))
 			{
-				bodies.erase(bodies.begin() + i);
-				i--;
+				delete *it;
+				it = bodies.erase(it);
+			}
+			if (it != bodies.end())
+			{
+				++it;
 			}
 		}
 	}
+private:
+	std::vector<PhysicsBody*> bodies;
 };
 
 //PhysicsBody bird;
@@ -137,19 +229,26 @@ float launchSpeed = 0.0f; //Speed of the bird when launched
 float launchAngle = 0.0f; //Angle of the bird when launched
 float spawnDrag = 0.0f;
 float spawnRadius = 10.0f;
+float halfplaneOrientation = -5.0f;
 
 int main()
 {
+	sim.bounds = Bound2D(screenHeight + margin, (float)0 - margin, 0 - margin, screenWidth - margin);
     InitWindow(screenWidth, screenHeight, "Physics-1");
     SetTargetFPS(TARGET_FPS);
 
-    sim.bounds = Bound2D(screenHeight + margin, (float)0 - margin, 0 - margin, screenWidth - margin);
-
-    PhysicsBody target;
-    target.radius = 50;
-    target.position = { 900, (float)(screenHeight - 200) };
-	target.gravityScale = 0.0f;
+    Circle* target = new Circle();
+    target->radius = 50;
+    target->position = { 900, (float)(screenHeight - 200) };	
+	target->gravityScale = 0.0f;
     sim.AddBody(target);
+
+
+	halfPlane* ground = new halfPlane();
+	ground->position = { 0, (float)(screenHeight - 20) };
+	ground->setOrientation(halfplaneOrientation);
+	ground->gravityScale = 0.0f;
+	sim.AddBody(ground);
 
     launchposition = { 30, (float)(screenHeight - 50) };
 
@@ -164,7 +263,9 @@ int main()
             GuiSlider(Rectangle{ 100,60,100,20 }, "Gravity", TextFormat("%.2f", sim.gravity.y), &sim.gravity.y, 500, 1000);
             GuiSlider(Rectangle{ 100,90,100,20 }, "Drag", TextFormat("%.2f", spawnDrag), &spawnDrag, 0, 10);
             GuiSlider(Rectangle{ 100,120,100,20 }, "Radius", TextFormat("%.2f", spawnRadius), &spawnRadius, 2, 50);
-
+            GuiSlider(Rectangle{ 100,150,100,20 }, "Ground height", TextFormat("%.2f", ground->position.y), &ground->position.y, 0, screenHeight);
+            GuiSlider(Rectangle{ 100,180,100,20 }, "Ground angle", TextFormat("%.2f", halfplaneOrientation), &halfplaneOrientation, -120, 120);
+			ground->setOrientation(halfplaneOrientation);
             if (IsKeyDown(KEY_UP)) {
                 launchposition.y -= launchPositionAdjusmentSpeed * GetFrameTime();
             }
@@ -179,13 +280,13 @@ int main()
            
             if (IsKeyPressed(KEY_SPACE))
             {
-				PhysicsBody birdToLaunch;
-				birdToLaunch.color = RED;
-				birdToLaunch.radius = 10;
-                birdToLaunch.position = launchposition;
-                birdToLaunch.velocity = velocityPreview;
-				birdToLaunch.drag = spawnDrag;
-				birdToLaunch.radius = spawnRadius;
+				Circle* birdToLaunch = new Circle();
+				birdToLaunch->color = RED;
+				birdToLaunch->radius = 10;
+                birdToLaunch->position = launchposition;
+                birdToLaunch->velocity = velocityPreview;
+				birdToLaunch->drag = spawnDrag;
+				birdToLaunch->radius = spawnRadius;
 
 				sim.AddBody(birdToLaunch);
             }
