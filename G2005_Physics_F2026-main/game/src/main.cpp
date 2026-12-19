@@ -595,11 +595,11 @@ int main()
 	InitWindow(screenWidth, screenHeight, "Physics-1");
 	SetTargetFPS(TARGET_FPS);
 
-	Circle* target = new Circle();
-	target->radius = 50;
-	target->position = { 900, (float)(screenHeight - 200) };
-	target->gravityScale = 0.0f;
-	sim.AddBody(target);
+	//Circle* target = new Circle();
+	//target->radius = 50;
+	//target->position = { 900, (float)(screenHeight - 200) };
+	//target->gravityScale = 0.0f;
+	//sim.AddBody(target);
 
 
 	AABB* box = new AABB();
@@ -654,13 +654,14 @@ int main()
 
 		if (IsKeyPressed(KEY_SPACE))
 		{
-			Circle* birdToLaunch = new Circle();
+			AABB* birdToLaunch = new AABB();
 			birdToLaunch->color = RED;
-			birdToLaunch->radius = 10;
+			birdToLaunch->width = 20;
+			birdToLaunch->height = 20;
 			birdToLaunch->position = launchposition;
 			birdToLaunch->velocity = velocityPreview;
 			birdToLaunch->drag = spawnDrag;
-			birdToLaunch->radius = spawnRadius;
+			//birdToLaunch->radius = spawnRadius;
 
 			sim.AddBody(birdToLaunch);
 		}
