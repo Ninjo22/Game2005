@@ -22,7 +22,8 @@ const unsigned int TARGET_FPS = 50;
 enum ColliderShape
 {
 	CIRCLE,
-	HALFPLANE
+	HALFPLANE,
+	AABB_SHAPE
 };
 
 class PhysicsBody {
@@ -61,6 +62,42 @@ public:
 	void Draw() override
 	{
 		DrawCircleV(position, radius, color);
+	}
+};
+
+class AABB : public PhysicsBody
+{
+public:
+	float width;
+	float height;
+
+	Vector2 GetHalfExtents()
+	{
+		return Vector2{ width / 2.0f, height / 2.0f };
+	}
+
+	Vector2 GetCenter() const
+	{
+		return Vector2{ position.x + width * 0.5f, position.y + height * 0.5f };
+	}
+
+	void SetCenter(Vector2 center)
+	{
+		position.x = center.x - width * 0.5f;
+		position.y = center.y - height * 0.5f;
+	}
+
+	Vector2 GetMin() const { return position; }
+	Vector2 GetMax() const { return Vector2{ position.x + width, position.y + height }; }
+
+	ColliderShape GetShape() override
+	{
+		return AABB_SHAPE;
+	}
+
+	void Draw() override
+	{
+		DrawRectangleV(position, Vector2{ width, height }, color);
 	}
 };
 
@@ -176,19 +213,210 @@ bool ResolveCollisionCircleHalfPlane(Circle* circle, halfPlane* halfplane)
 			frictionForce = frictionDir * frictionForceMagnitude;
 			circle->netForce += frictionForce;
 		}
+		//Code was added to prevent circles from sinking into the half-plane when they are resting on it.
+		Vector2 normal = Vector2Normalize(halfplane->GetNormal());
+		float velAlongNormal = Vector2DotProduct(circle->velocity, normal);
+
+		if (velAlongNormal < 0.0f)
+		{
+			const float restThreshold = 1.5f;
+			float e = (-velAlongNormal < restThreshold)
+				? 0.0f
+				: std::min(circle->bounciness, halfplane->bounciness);
+
+			//Remove bounce inward velocity so it stops sinking into the ground
+			circle->velocity -= normal * ((1.0f + e) * velAlongNormal);
+		}
 
 		DrawLineEx(circle->position, circle->position + frictionForce, 2, ORANGE);
 	}
 	return overlap > 0;
 }
 
-//bool IsOverlappingCircleHalfPlane(Circle* circle, halfPlane* halfplane)
-//{
-//	Vector2 displacement = circle->position - halfplane->position;
-//	float dot = Vector2DotProduct(displacement, halfplane->GetNormal());
-//	return (dot <= circle->radius);
-//}
+bool ResolveCollisionAABB(AABB* a, AABB* b)
+{
+	Vector2 minA = a->GetMin();
+	Vector2 maxA = a->GetMax();
+	Vector2 minB = b->GetMin();
+	Vector2 maxB = b->GetMax();
 
+	float overlapX = std::min(maxA.x, maxB.x) - std::max(minA.x, minB.x);
+	float overlapY = std::min(maxA.y, maxB.y) - std::max(minA.y, minB.y);
+
+	if (overlapX <= 0.0f || overlapY <= 0.0f)
+		return false;
+
+	Vector2 centerA = (minA + maxA) * 0.5f;
+	Vector2 centerB = (minB + maxB) * 0.5f;
+	Vector2 delta = centerB - centerA;
+
+	Vector2 normal = { 0.0f, 0.0f };
+	float overlap = 0.0f;
+
+	if (overlapX < overlapY)
+	{
+		overlap = overlapX;
+		normal = (delta.x < 0.0f) ? Vector2{ -1.0f, 0.0f } : Vector2{ 1.0f, 0.0f };
+	}
+	else
+	{
+		overlap = overlapY;
+		normal = (delta.y < 0.0f) ? Vector2{ 0.0f, -1.0f } : Vector2{ 0.0f, 1.0f };
+	}
+
+	float invMassA = (a->mass > 0.0f) ? (1.0f / a->mass) : 0.0f;
+	float invMassB = (b->mass > 0.0f) ? (1.0f / b->mass) : 0.0f;
+	float invMassSum = invMassA + invMassB;
+
+	if (invMassSum <= 0.0f)
+		return true;
+
+	//Positional correction with slop
+	const float slop = 0.01f;
+	const float percent = 0.6f;
+	float corrMag = std::max(overlap - slop, 0.0f) / invMassSum * percent;
+	Vector2 correction = normal * corrMag;
+
+	a->position -= correction * invMassA;
+	b->position += correction * invMassB;
+
+	//Normal impulse with resting-velocity threshold
+	Vector2 relVel = b->velocity - a->velocity;
+	float velAlongNormal = Vector2DotProduct(relVel, normal);
+
+	if (velAlongNormal < 0.0f)
+	{
+		const float restThreshold = 1.5f; //Tuned world units/sec
+		float e = (-velAlongNormal < restThreshold)
+			? 0.0f
+			: 0.5f * (a->bounciness + b->bounciness);
+
+		float j = -(1.0f + e) * velAlongNormal / invMassSum;
+		Vector2 impulse = normal * j;
+
+		a->ApplyImpulse(impulse * -1.0f);
+		b->ApplyImpulse(impulse);
+	}
+
+	return true;
+}
+
+bool ResolveCollisionCircleAABB(Circle* circle, AABB* box)
+{
+	Vector2 minBox = box->GetMin();
+	Vector2 maxBox = box->GetMax();
+
+	// Closest point on the AABB to the circle's center
+	Vector2 closest;
+	closest.x = fmaxf(minBox.x, fminf(circle->position.x, maxBox.x));
+	closest.y = fmaxf(minBox.y, fminf(circle->position.y, maxBox.y));
+
+	Vector2 delta = circle->position - closest;
+	float distSq = Vector2LengthSqr(delta);
+	float radius = circle->radius;
+
+	if (distSq > radius * radius)
+		return false;
+
+	Vector2 normal = { 0.0f, 0.0f };
+	float overlap = 0.0f;
+
+	if (distSq > 1e-6f)
+	{
+		float dist = sqrtf(distSq);
+		normal = delta / dist;
+		overlap = radius - dist;
+	}
+	else
+	{
+		//Code similar to AABB-Box collision to pick shortest path out
+		Vector2 center = box->GetCenter();
+		Vector2 halfExtents = box->GetHalfExtents();
+		Vector2 offset = circle->position - center;
+
+		float penX = halfExtents.x - fabsf(offset.x);
+		float penY = halfExtents.y - fabsf(offset.y);
+
+		if (penX < penY)
+		{
+			overlap = penX + radius;
+			normal = (offset.x < 0.0f) ? Vector2{ -1.0f, 0.0f } : Vector2{ 1.0f, 0.0f };
+		}
+		else
+		{
+			overlap = penY + radius;
+			normal = (offset.y < 0.0f) ? Vector2{ 0.0f, -1.0f } : Vector2{ 0.0f, 1.0f };
+		}
+	}
+
+	//Normal points from box (A) toward circle (B)
+	float invMassCircle = (circle->mass > 0.0f) ? (1.0f / circle->mass) : 0.0f;
+	float invMassBox = (box->mass > 0.0f) ? (1.0f / box->mass) : 0.0f;
+	float invMassSum = invMassCircle + invMassBox;
+
+	if (invMassSum <= 0.0f)
+		return true;
+
+	//Positional correction
+	const float slop = 0.01f;
+	const float percent = 0.7f;
+	float corrMag = fmaxf(overlap - slop, 0.0f) / invMassSum * percent;
+	Vector2 correction = normal * corrMag;
+
+	box->position -= correction * invMassBox;
+	circle->position += correction * invMassCircle;
+
+	//Normal impulse
+	Vector2 relVel = circle->velocity - box->velocity;
+	float velAlongNormal = Vector2DotProduct(relVel, normal);
+
+	if (velAlongNormal < 0.0f)
+	{
+		const float restThreshold = 1.5f;
+		float e = (-velAlongNormal < restThreshold)
+			? 0.0f
+			: 0.5f * (circle->bounciness + box->bounciness);
+
+		float j = -(1.0f + e) * velAlongNormal / invMassSum;
+		Vector2 impulse = normal * j;
+
+		box->ApplyImpulse(impulse * -1.0f);
+		circle->ApplyImpulse(impulse);
+	}
+
+	return true;
+}
+
+bool ResolveCollisionAABBHalfPlane(AABB* AABB_Shape, halfPlane* halfplane)
+{
+	Vector2 normal = Vector2Normalize(halfplane->GetNormal());
+	Vector2 center = AABB_Shape->GetCenter();
+	Vector2 halfExtents = AABB_Shape->GetHalfExtents();
+
+	float projectedRadius =
+		fabsf(normal.x) * halfExtents.x +
+		fabsf(normal.y) * halfExtents.y;
+
+	float distance = Vector2DotProduct(center - halfplane->position, normal);
+	float overlap = projectedRadius - distance;
+
+	if (overlap > 0.0f)
+	{
+		//Positional correction
+		AABB_Shape->position += normal * overlap;
+
+		//Velocity resolution along normal (prevents sinking under top impacts)
+		float velAlongNormal = Vector2DotProduct(AABB_Shape->velocity, normal);
+		if (velAlongNormal < 0.0f)
+		{
+			float e = fminf(AABB_Shape->bounciness, halfplane->bounciness);
+			if (-velAlongNormal < 1.5f) e = 0.0f; // resting threshold
+			AABB_Shape->velocity -= normal * ((1.0f + e) * velAlongNormal);
+		}
+		return true;
+	}
+	return false;
+}
 
 
 struct Bound2D
@@ -242,6 +470,26 @@ public:
 				else if (bodyA->GetShape() == HALFPLANE && bodyB->GetShape() == CIRCLE)
 				{
 					isOverlapping = ResolveCollisionCircleHalfPlane((Circle*)bodyB, (halfPlane*)bodyA);
+				}
+				else if (bodyA->GetShape() == AABB_SHAPE && bodyB->GetShape() == AABB_SHAPE)
+				{
+					isOverlapping = ResolveCollisionAABB((AABB*)bodyA, (AABB*)bodyB);
+				}
+				else if (bodyA->GetShape() == CIRCLE && bodyB->GetShape() == AABB_SHAPE)
+				{
+					isOverlapping = ResolveCollisionCircleAABB((Circle*)bodyA, (AABB*)bodyB);
+				}
+				else if (bodyA->GetShape() == AABB_SHAPE && bodyB->GetShape() == CIRCLE)
+				{
+					isOverlapping = ResolveCollisionCircleAABB((Circle*)bodyB, (AABB*)bodyA);
+				}
+				else if (bodyA->GetShape() == AABB_SHAPE && bodyB->GetShape() == HALFPLANE)
+				{
+					isOverlapping = ResolveCollisionAABBHalfPlane((AABB*)bodyA, (halfPlane*)bodyB);
+				}
+				else if (bodyA->GetShape() == HALFPLANE && bodyB->GetShape() == AABB_SHAPE)
+				{
+					isOverlapping = ResolveCollisionAABBHalfPlane((AABB*)bodyB, (halfPlane*)bodyA);
 				}
 
 				if (isOverlapping)
@@ -339,7 +587,7 @@ float launchSpeed = 0.0f; //Speed of the bird when launched
 float launchAngle = 0.0f; //Angle of the bird when launched
 float spawnDrag = 0.0f;
 float spawnRadius = 10.0f;
-float halfplaneOrientation = -5.0f;
+float halfplaneOrientation = 0.0f;
 
 int main()
 {
@@ -352,6 +600,22 @@ int main()
 	target->position = { 900, (float)(screenHeight - 200) };
 	target->gravityScale = 0.0f;
 	sim.AddBody(target);
+
+
+	AABB* box = new AABB();
+	box->width = 100;
+	box->height = 100;
+	box->position = { 600, (float)(screenHeight - 200) };
+	box->gravityScale = 1.0f;
+	box->bounciness = 0.2f;
+	sim.AddBody(box);
+
+	AABB* box2 = new AABB();
+	box2->width = 100;
+	box2->height = 100;
+	box2->position = { 600, (float)(screenHeight - 400) };
+	box2->gravityScale = 1.0f;
+	sim.AddBody(box2);
 
 
 	halfPlane* ground = new halfPlane();
